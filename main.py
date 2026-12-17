@@ -1,7 +1,6 @@
 import email
 import os
 
-import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy.orm import Session
@@ -113,3 +112,8 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
         algorithm="HS256",
     )
     return LoginResponse(access_token=token)
+
+@app.get('/users', response_model=list[SignUpResponse])
+def get_users(db: Session = Depends(get_db)):
+    users = db.execute(text("SELECT id, name, email FROM public.users")).mappings().all()
+    return users
