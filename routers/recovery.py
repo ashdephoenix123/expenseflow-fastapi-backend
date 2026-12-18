@@ -4,6 +4,7 @@ import os
 import secrets
 from urllib.parse import urlencode, urlsplit
 
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy import text
@@ -68,6 +69,19 @@ def request_reset(email: str, base_url: str, sender: str, region: str) -> None:
                 send_reset_link(recipient, link, sender, region)
     except SQLAlchemyError:
         logger.error("Database unavailable while requesting a password reset")
+    except ClientError as exc:
+        error = exc.response.get("Error", {})
+        message = error.get("Message", "").lower()
+        reason = "Check the SES sending status in this region"
+        if "not verified" in message:
+            # SES lists failed identities after the colon. Log their roles, not addresses.
+            identities = {item.strip() for item in message.partition(":")[2].split(",")}
+            roles = [role for role, address in (("sender", sender), ("recipient", email))
+                     if address.lower() in identities]
+            reason = "Unverified SES identity: " + (" and ".join(roles) or "check sender and recipient")
+        logger.error("Password-reset delivery failed (%s, region=%s, request_id=%s). %s",
+                     error.get("Code"), region, exc.response.get("ResponseMetadata", {}).get("RequestId"),
+                     reason)
     except Exception as exc:
         # Provider errors can include the recipient. Log only the exception type.
         logger.error("Password-reset delivery failed (%s)", type(exc).__name__)
