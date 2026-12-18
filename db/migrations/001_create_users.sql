@@ -4,7 +4,8 @@ CREATE TABLE public.users (
     email VARCHAR(255) UNIQUE NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    password_hash TEXT NOT NULL
+    password_hash TEXT NOT NULL,
+    avatar_url TEXT
 );
 
 CREATE UNIQUE INDEX users_email_lower_key

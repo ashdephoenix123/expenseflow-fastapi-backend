@@ -106,6 +106,7 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
             SELECT id, password_hash
             FROM public.users
             WHERE lower(email) = :email
+            FOR SHARE
         """),
         {"email": str(body.email).lower()},
     ).mappings().one_or_none()
