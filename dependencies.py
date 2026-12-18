@@ -27,6 +27,9 @@ def current_user_id(
             algorithms=["HS256"],
             options={"require": ["exp", "sub"]},
         )
+        # Tokens issued before refresh support had no token_type claim.
+        if payload.get("token_type", "access") != "access":
+            raise unauthorized
         return UUID(payload["sub"])
-    except (jwt.InvalidTokenError, ValueError, TypeError):
+    except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError, OSError):
         raise unauthorized from None
