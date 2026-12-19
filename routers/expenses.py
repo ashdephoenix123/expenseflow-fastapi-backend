@@ -1,28 +1,43 @@
 from calendar import monthrange
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, with_config
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from typing_extensions import TypedDict
 
 from database import get_db
 from dependencies import current_user_id
 
 router = APIRouter(prefix="/expenses", tags=["Expenses"])
 
+ExpenseAmount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+CategoryName = Annotated[str, Field(min_length=1)]
+
 
 class ExpenseCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     account_id: UUID
-    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
-    category: str = Field(min_length=1)
+    amount: ExpenseAmount
+    category: CategoryName
     spent_on: date
     note: str | None = None
     is_reminder: bool = False
+
+
+@with_config(ConfigDict(str_strip_whitespace=True, extra="forbid"))
+class ExpenseUpdate(TypedDict, total=False):
+    account_id: UUID
+    amount: ExpenseAmount
+    category: CategoryName
+    spent_on: date
+    note: str | None
+    is_reminder: bool
 
 
 class ExpenseResponse(BaseModel):
@@ -108,3 +123,61 @@ def get_expenses(
         """),
         params,
     ).mappings().all()
+
+
+@router.patch("/{expense_id}", response_model=ExpenseResponse)
+def update_expense(
+    expense_id: UUID,
+    body: ExpenseUpdate,
+    user_id: UUID = Depends(current_user_id),
+    db: Session = Depends(get_db),
+):
+    if not body:
+        raise HTTPException(422, "Supply at least one field to update")
+
+    with db.begin():
+        if "account_id" in body:
+            account = db.scalar(
+                text("""
+                    SELECT id FROM public.accounts
+                    WHERE id = :account_id AND user_id = :user_id
+                    FOR KEY SHARE
+                """),
+                {"account_id": body["account_id"], "user_id": user_id},
+            )
+            if account is None:
+                raise HTTPException(404, "Account not found")
+
+        # ExpenseUpdate forbids unknown keys, so only editable columns reach SET.
+        assignments = ", ".join(f"{field} = :{field}" for field in body)
+        expense = db.execute(
+            text(f"""
+                UPDATE public.expenses SET {assignments}
+                WHERE id = :expense_id AND user_id = :user_id
+                RETURNING id, user_id, account_id, amount, category,
+                          spent_on, note, is_reminder, created_at
+            """),
+            {**body, "expense_id": expense_id, "user_id": user_id},
+        ).mappings().one_or_none()
+        if expense is None:
+            raise HTTPException(404, "Expense not found")
+    return expense
+
+
+@router.delete("/{expense_id}", status_code=204)
+def delete_expense(
+    expense_id: UUID,
+    user_id: UUID = Depends(current_user_id),
+    db: Session = Depends(get_db),
+):
+    with db.begin():
+        deleted_id = db.scalar(
+            text("""
+                DELETE FROM public.expenses
+                WHERE id = :expense_id AND user_id = :user_id
+                RETURNING id
+            """),
+            {"expense_id": expense_id, "user_id": user_id},
+        )
+        if deleted_id is None:
+            raise HTTPException(404, "Expense not found")
