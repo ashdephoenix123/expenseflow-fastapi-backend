@@ -1,16 +1,11 @@
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from litellm.exceptions import ServiceUnavailableError, RateLimitError, Timeout
+
+from schemas.ai import ChatRequest
 from services.ai_service import generate_response
-from litellm.exceptions import (
-    ServiceUnavailableError,
-    RateLimitError,
-    Timeout
-)
 
 router = APIRouter(prefix="/ai", tags=["AI"])
 
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=4000)
 
 @router.post("/chat")
 async def chat(request: ChatRequest):
