@@ -1,29 +1,25 @@
-from urllib.parse import urlsplit
-import os
-
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from sqlalchemy.orm import Session
 
 from database import get_db
 from schemas.recovery import ForgotPasswordRequest, ResetPasswordRequest
 from services import recovery
+from services.email_links import email_link_config
+from services.email_pages import email_page
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 @router.post("/forgot-password", status_code=202)
 def forgot_password(body: ForgotPasswordRequest, background: BackgroundTasks):
-    base_url = os.getenv("PASSWORD_RESET_URL", "")
-    sender = os.getenv("SES_FROM_EMAIL")
-    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
-    url = urlsplit(base_url)
-    if (
-        not sender or not region or url.scheme not in {"https", "expenseflow"}
-        or not url.netloc or url.query or url.fragment
-    ):
-        raise HTTPException(503, "Password recovery is not configured")
-    background.add_task(recovery.request_reset, str(body.email).lower(), base_url, sender, region)
+    config = email_link_config("PASSWORD_RESET_URL")
+    background.add_task(recovery.request_reset, str(body.email).lower(), config)
     return {"message": "If an account exists for this email, we will send a password-reset link."}
+
+
+@router.get("/reset-password", include_in_schema=False)
+def reset_password_page():
+    return email_page("reset")
 
 
 @router.post("/reset-password", status_code=204)

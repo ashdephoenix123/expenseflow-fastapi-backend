@@ -13,6 +13,16 @@ class SignUpResponse(BaseModel):
     id: UUID
     name: str | None
     email: str
+    email_verified: bool = False
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr = Field(max_length=255)
+
+
+class VerifyEmailRequest(BaseModel):
+    token: SecretStr = Field(min_length=43, max_length=43)
+    password: SecretStr = Field(min_length=8, max_length=128)
 
 
 class LoginRequest(BaseModel):

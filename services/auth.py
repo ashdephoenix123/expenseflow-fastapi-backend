@@ -74,7 +74,7 @@ def signup(body: SignUpRequest, db: Session):
 def login(body: LoginRequest, db: Session):
     user = db.execute(
         text("""
-            SELECT id, password_hash
+            SELECT id, password_hash, email_verified_at
             FROM public.users
             WHERE lower(email) = :email
             FOR SHARE
@@ -90,6 +90,9 @@ def login(body: LoginRequest, db: Session):
 
     if user is None or not password_valid:
         raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if user["email_verified_at"] is None:
+        raise HTTPException(status_code=403, detail="Verify your email address before logging in")
 
     session_id = str(uuid4())
     expires_at = datetime.now(timezone.utc) + REFRESH_SESSION_LIFETIME
@@ -114,6 +117,8 @@ def refresh(body: RefreshRequest, db: Session):
                 UPDATE public.refresh_sessions SET generation = generation + 1
                 WHERE id = :sid AND user_id = :sub AND generation = :generation
                     AND expires_at > CURRENT_TIMESTAMP
+                    AND EXISTS (SELECT 1 FROM public.users
+                        WHERE users.id = refresh_sessions.user_id AND email_verified_at IS NOT NULL)
                 RETURNING generation
             """),
             claims,
